@@ -1,4 +1,5 @@
 #include "chibicc.h"
+#include <stddef.h>
 
 #define GP_MAX 6
 #define FP_MAX 8
@@ -78,28 +79,31 @@ static void popf(int reg) {
 
 // Round up `n` to the nearest multiple of `align`. For instance,
 // align_to(5, 8) returns 8 and align_to(11, 8) returns 16.
-int align_to(int n, int align) {
+size_t align_to(size_t n, size_t align) {
   return (n + align - 1) / align * align;
 }
+static ptrdiff_t align_to_ptrdiff_t(ptrdiff_t n, size_t align) {
+  return (n + (ptrdiff_t)align - 1) / (ptrdiff_t)align * (ptrdiff_t)align;
+}
 
-static char *reg_dx(int sz) {
+static char *reg_dx(size_t sz) {
   switch (sz) {
   case 1: return "%dl";
   case 2: return "%dx";
   case 4: return "%edx";
   case 8: return "%rdx";
   }
-  unreachable();
+  unreachable_error();
 }
 
-static char *reg_ax(int sz) {
+static char *reg_ax(size_t sz) {
   switch (sz) {
   case 1: return "%al";
   case 2: return "%ax";
   case 4: return "%eax";
   case 8: return "%rax";
   }
-  unreachable();
+  unreachable_error();
 }
 
 // Compute the absolute address of a given node.
@@ -109,13 +113,13 @@ static void gen_addr(Node *node) {
   case ND_VAR:
     // Variable-length array, which is always local.
     if (node->var->ty->kind == TY_VLA) {
-      println("  mov %d(%%rbp), %%rax", node->var->offset);
+      println("  mov %zu(%%rbp), %%rax", node->var->offset);
       return;
     }
 
     // Local variable
     if (node->var->is_local) {
-      println("  lea %d(%%rbp), %%rax", node->var->offset);
+      println("  lea %zu(%%rbp), %%rax", node->var->offset);
       return;
     }
 
@@ -185,7 +189,7 @@ static void gen_addr(Node *node) {
     return;
   case ND_MEMBER:
     gen_addr(node->lhs);
-    println("  add $%d, %%rax", node->member->offset);
+    println("  add $%zu, %%rax", node->member->offset);
     return;
   case ND_FUNCALL:
     if (node->ret_buffer) {
@@ -201,8 +205,10 @@ static void gen_addr(Node *node) {
     }
     break;
   case ND_VLA_PTR:
-    println("  lea %d(%%rbp), %%rax", node->var->offset);
+    println("  lea %zu(%%rbp), %%rax", node->var->offset);
     return;
+  default:
+      unreachable_error();
   }
 
   error("not an lvalue");
@@ -232,6 +238,8 @@ static void load(Type *ty) {
   case TY_LDOUBLE:
     println("  fldt (%%rax)");
     return;
+  default:
+      unreachable_error();
   }
 
   char *insn = ty->is_unsigned ? "movz" : "movs";
@@ -258,9 +266,9 @@ static void store(Type *ty) {
   switch (ty->kind) {
   case TY_STRUCT:
   case TY_UNION:
-    for (int i = 0; i < ty->size; i++) {
-      println("  mov %d(%%rax), %%r8b", i);
-      println("  mov %%r8b, %d(%%rdi)", i);
+    for (size_t i = 0; i < ty->size; i++) {
+      println("  mov %zu(%%rax), %%r8b", i);
+      println("  mov %%r8b, %zu(%%rdi)", i);
     }
     return;
   case TY_FLOAT:
@@ -272,6 +280,8 @@ static void store(Type *ty) {
   case TY_LDOUBLE:
     println("  fstpt (%%rdi)");
     return;
+  default:
+      unreachable_error();
   }
 
   if (ty->size == 1)
@@ -299,6 +309,8 @@ static void cmp_zero(Type *ty) {
     println("  fucomip");
     println("  fstp %%st(0)");
     return;
+  default:
+      unreachable_error();
   }
 
   if (is_integer(ty) && ty->size <= 4)
@@ -325,6 +337,8 @@ static int getTypeId(Type *ty) {
     return F64;
   case TY_LDOUBLE:
     return F80;
+  default:
+      unreachable_error();
   }
   return U64;
 }
@@ -442,7 +456,7 @@ static void cast(Type *from, Type *to) {
 //
 // This function returns true if `ty` has only floating-point
 // members in its byte range [lo, hi).
-static bool has_flonum(Type *ty, int lo, int hi, int offset) {
+static bool has_flonum(Type *ty, size_t lo, size_t hi, size_t offset) {
   if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
     for (Member *mem = ty->members; mem; mem = mem->next)
       if (!has_flonum(mem->ty, lo, hi, offset + mem->offset))
@@ -451,7 +465,7 @@ static bool has_flonum(Type *ty, int lo, int hi, int offset) {
   }
 
   if (ty->kind == TY_ARRAY) {
-    for (int i = 0; i < ty->array_len; i++)
+    for (size_t i = 0; i < ty->array_len; i++)
       if (!has_flonum(ty->base, lo, hi, offset + ty->base->size * i))
         return false;
     return true;
@@ -469,13 +483,13 @@ static bool has_flonum2(Type *ty) {
 }
 
 static void push_struct(Type *ty) {
-  int sz = align_to(ty->size, 8);
-  println("  sub $%d, %%rsp", sz);
+  size_t sz = align_to(ty->size, 8);
+  println("  sub $%zu, %%rsp", sz);
   depth += sz / 8;
 
-  for (int i = 0; i < ty->size; i++) {
-    println("  mov %d(%%rax), %%r10b", i);
-    println("  mov %%r10b, %d(%%rsp)", i);
+  for (size_t i = 0; i < ty->size; i++) {
+    println("  mov %zu(%%rax), %%r10b", i);
+    println("  mov %%r10b, %zu(%%rsp)", i);
   }
 }
 
@@ -589,7 +603,7 @@ static int push_args(Node *node) {
   // If the return type is a large struct/union, the caller passes
   // a pointer to a buffer as if it were the first argument.
   if (node->ret_buffer && node->ty->size > 16) {
-    println("  lea %d(%%rbp), %%rax", node->ret_buffer->offset);
+    println("  lea %zu(%%rbp), %%rax", node->ret_buffer->offset);
     push();
   }
 
@@ -603,13 +617,13 @@ static void copy_ret_buffer(Obj *var) {
   if (has_flonum1(ty)) {
     assert(ty->size == 4 || 8 <= ty->size);
     if (ty->size == 4)
-      println("  movss %%xmm0, %d(%%rbp)", var->offset);
+      println("  movss %%xmm0, %zu(%%rbp)", var->offset);
     else
-      println("  movsd %%xmm0, %d(%%rbp)", var->offset);
+      println("  movsd %%xmm0, %zu(%%rbp)", var->offset);
     fp++;
   } else {
-    for (int i = 0; i < MIN(8, ty->size); i++) {
-      println("  mov %%al, %d(%%rbp)", var->offset + i);
+    for (size_t i = 0; i < MIN(8, ty->size); i++) {
+      println("  mov %%al, %td(%%rbp)", var->offset + (ptrdiff_t)i);
       println("  shr $8, %%rax");
     }
     gp++;
@@ -619,14 +633,14 @@ static void copy_ret_buffer(Obj *var) {
     if (has_flonum2(ty)) {
       assert(ty->size == 12 || ty->size == 16);
       if (ty->size == 12)
-        println("  movss %%xmm%d, %d(%%rbp)", fp, var->offset + 8);
+        println("  movss %%xmm%d, %zu(%%rbp)", fp, var->offset + 8);
       else
-        println("  movsd %%xmm%d, %d(%%rbp)", fp, var->offset + 8);
+        println("  movsd %%xmm%d, %zu(%%rbp)", fp, var->offset + 8);
     } else {
       char *reg1 = (gp == 0) ? "%al" : "%dl";
       char *reg2 = (gp == 0) ? "%rax" : "%rdx";
-      for (int i = 8; i < MIN(16, ty->size); i++) {
-        println("  mov %s, %d(%%rbp)", reg1, var->offset + i);
+      for (size_t i = 8; i < MIN(16, ty->size); i++) {
+        println("  mov %s, %td(%%rbp)", reg1, var->offset + (ptrdiff_t)i);
         println("  shr $8, %s", reg2);
       }
     }
@@ -648,9 +662,9 @@ static void copy_struct_reg(void) {
     fp++;
   } else {
     println("  mov $0, %%rax");
-    for (int i = MIN(8, ty->size) - 1; i >= 0; i--) {
+    for (size_t i = MIN(8, ty->size) - 1; i >= 0; i--) {
       println("  shl $8, %%rax");
-      println("  mov %d(%%rdi), %%al", i);
+      println("  mov %zu(%%rdi), %%al", i);
     }
     gp++;
   }
@@ -666,9 +680,9 @@ static void copy_struct_reg(void) {
       char *reg1 = (gp == 0) ? "%al" : "%dl";
       char *reg2 = (gp == 0) ? "%rax" : "%rdx";
       println("  mov $0, %s", reg2);
-      for (int i = MIN(16, ty->size) - 1; i >= 8; i--) {
+      for (size_t i = MIN(16, ty->size) - 1; i >= 8; i--) {
         println("  shl $8, %s", reg2);
-        println("  mov %d(%%rdi), %s", i, reg1);
+        println("  mov %zu(%%rdi), %s", i, reg1);
       }
     }
   }
@@ -678,11 +692,11 @@ static void copy_struct_mem(void) {
   Type *ty = current_fn->ty->return_ty;
   Obj *var = current_fn->params;
 
-  println("  mov %d(%%rbp), %%rdi", var->offset);
+  println("  mov %zu(%%rbp), %%rdi", var->offset);
 
-  for (int i = 0; i < ty->size; i++) {
-    println("  mov %d(%%rax), %%dl", i);
-    println("  mov %%dl, %d(%%rdi)", i);
+  for (size_t i = 0; i < ty->size; i++) {
+    println("  mov %zu(%%rax), %%dl", i);
+    println("  mov %%dl, %zu(%%rdi)", i);
   }
 }
 
@@ -692,7 +706,7 @@ static void builtin_alloca(void) {
   println("  and $0xfffffff0, %%edi");
 
   // Shift the temporary area by %rdi.
-  println("  mov %d(%%rbp), %%rcx", current_fn->alloca_bottom->offset);
+  println("  mov %zu(%%rbp), %%rcx", current_fn->alloca_bottom->offset);
   println("  sub %%rsp, %%rcx");
   println("  mov %%rsp, %%rax");
   println("  sub %%rdi, %%rsp");
@@ -709,9 +723,9 @@ static void builtin_alloca(void) {
   println("2:");
 
   // Move alloca_bottom pointer.
-  println("  mov %d(%%rbp), %%rax", current_fn->alloca_bottom->offset);
+  println("  mov %zu(%%rbp), %%rax", current_fn->alloca_bottom->offset);
   println("  sub %%rdi, %%rax");
-  println("  mov %%rax, %d(%%rbp)", current_fn->alloca_bottom->offset);
+  println("  mov %%rax, %zu(%%rbp)", current_fn->alloca_bottom->offset);
 }
 
 // Generate code for a given node.
@@ -724,13 +738,13 @@ static void gen_expr(Node *node) {
   case ND_NUM: {
     switch (node->ty->kind) {
     case TY_FLOAT: {
-      union { float f32; uint32_t u32; } u = { node->fval };
+      union { float f32; uint32_t u32; } u = { (float)node->fval };
       println("  mov $%u, %%eax  # float %Lf", u.u32, node->fval);
       println("  movq %%rax, %%xmm0");
       return;
     }
     case TY_DOUBLE: {
-      union { double f64; uint64_t u64; } u = { node->fval };
+      union { double f64; uint64_t u64; } u = { (double)node->fval };
       println("  mov $%lu, %%rax  # double %Lf", u.u64, node->fval);
       println("  movq %%rax, %%xmm0");
       return;
@@ -746,6 +760,8 @@ static void gen_expr(Node *node) {
       println("  fldt -16(%%rsp)");
       return;
     }
+    default:
+      unreachable_error();
     }
 
     println("  mov $%ld, %%rax", node->val);
@@ -770,6 +786,8 @@ static void gen_expr(Node *node) {
     case TY_LDOUBLE:
       println("  fchs");
       return;
+    default:
+      unreachable_error();
     }
 
     println("  neg %%rax");
@@ -784,11 +802,11 @@ static void gen_expr(Node *node) {
 
     Member *mem = node->member;
     if (mem->is_bitfield) {
-      println("  shl $%d, %%rax", 64 - mem->bit_width - mem->bit_offset);
+      println("  shl $%zu, %%rax", 64 - mem->bit_width - mem->bit_offset);
       if (mem->ty->is_unsigned)
-        println("  shr $%d, %%rax", 64 - mem->bit_width);
+        println("  shr $%zu, %%rax", 64 - mem->bit_width);
       else
-        println("  sar $%d, %%rax", 64 - mem->bit_width);
+        println("  sar $%zu, %%rax", 64 - mem->bit_width);
     }
     return;
   }
@@ -812,7 +830,7 @@ static void gen_expr(Node *node) {
       Member *mem = node->lhs->member;
       println("  mov %%rax, %%rdi");
       println("  and $%ld, %%rdi", (1L << mem->bit_width) - 1);
-      println("  shl $%d, %%rdi", mem->bit_offset);
+      println("  shl $%zu, %%rdi", mem->bit_offset);
 
       println("  mov (%%rsp), %%rax");
       load(mem->ty);
@@ -842,8 +860,8 @@ static void gen_expr(Node *node) {
     return;
   case ND_MEMZERO:
     // `rep stosb` is equivalent to `memset(%rdi, %al, %rcx)`.
-    println("  mov $%d, %%rcx", node->var->ty->size);
-    println("  lea %d(%%rbp), %%rdi", node->var->offset);
+    println("  mov $%zu, %%rcx", node->var->ty->size);
+    println("  lea %zu(%%rbp), %%rdi", node->var->offset);
     println("  mov $0, %%al");
     println("  rep stosb");
     return;
@@ -982,13 +1000,15 @@ static void gen_expr(Node *node) {
       else
         println("  movswl %%ax, %%eax");
       return;
+    default:
+      unreachable_error();
     }
 
     // If the return type is a small struct, a value is returned
     // using up to two registers.
     if (node->ret_buffer && node->ty->size <= 16) {
       copy_ret_buffer(node->ret_buffer);
-      println("  lea %d(%%rbp), %%rax", node->ret_buffer->offset);
+      println("  lea %zu(%%rbp), %%rax", node->ret_buffer->offset);
     }
 
     return;
@@ -1007,7 +1027,7 @@ static void gen_expr(Node *node) {
     pop("%rdx"); // new
     pop("%rdi"); // addr
 
-    int sz = node->cas_addr->ty->base->size;
+    size_t sz = node->cas_addr->ty->base->size;
     println("  lock cmpxchg %s, (%%rdi)", reg_dx(sz));
     println("  sete %%cl");
     println("  je 1f");
@@ -1022,10 +1042,12 @@ static void gen_expr(Node *node) {
     gen_expr(node->rhs);
     pop("%rdi");
 
-    int sz = node->lhs->ty->base->size;
+    size_t sz = node->lhs->ty->base->size;
     println("  xchg %s, (%%rdi)", reg_ax(sz));
     return;
   }
+  default:
+      unreachable_error();
   }
 
   switch (node->lhs->ty->kind) {
@@ -1074,6 +1096,8 @@ static void gen_expr(Node *node) {
       println("  and $1, %%al");
       println("  movzb %%al, %%rax");
       return;
+    default:
+      unreachable_error();
     }
 
     error("invalid expression");
@@ -1113,10 +1137,14 @@ static void gen_expr(Node *node) {
 
       println("  movzb %%al, %%rax");
       return;
+    default:
+      unreachable_error();
     }
 
     error("invalid expression");
   }
+  default:
+      unreachable_error();
   }
 
   gen_expr(node->rhs);
@@ -1206,6 +1234,8 @@ static void gen_expr(Node *node) {
     else
       println("  sar %%cl, %s", ax);
     return;
+  default:
+      unreachable_error();
   }
 
   error("invalid expression");
@@ -1316,6 +1346,8 @@ static void gen_stmt(Node *node) {
         else
           copy_struct_mem();
         break;
+      default:
+      unreachable_error();
       }
     }
 
@@ -1327,6 +1359,8 @@ static void gen_stmt(Node *node) {
   case ND_ASM:
     println("  %s", node->asm_str);
     return;
+  default:
+      unreachable_error();
   }
 
   error("invalid statement");
@@ -1341,8 +1375,8 @@ static void assign_lvar_offsets(Obj *prog) {
     // If a function has many parameters, some parameters are
     // inevitably passed by stack rather than by register.
     // The first passed-by-stack parameter resides at RBP+16.
-    int top = 16;
-    int bottom = 0;
+    size_t top = 16;
+    ptrdiff_t bottom = 0;
 
     int gp = 0, fp = 0;
 
@@ -1375,8 +1409,8 @@ static void assign_lvar_offsets(Obj *prog) {
           continue;
       }
 
-      top = align_to(top, 8);
-      var->offset = top;
+      top = align_to(top, (size_t)8);
+      var->offset = (ptrdiff_t)top;
       top += var->ty->size;
     }
 
@@ -1389,15 +1423,15 @@ static void assign_lvar_offsets(Obj *prog) {
       // length at least 16 bytes. We need to align such array to at least
       // 16-byte boundaries. See p.14 of
       // https://github.com/hjl-tools/x86-psABI/wiki/x86-64-psABI-draft.pdf.
-      int align = (var->ty->kind == TY_ARRAY && var->ty->size >= 16)
+      size_t align = (var->ty->kind == TY_ARRAY && var->ty->size >= 16)
         ? MAX(16, var->align) : var->align;
 
       bottom += var->ty->size;
-      bottom = align_to(bottom, align);
+      bottom = align_to_ptrdiff_t(bottom, align);
       var->offset = -bottom;
     }
 
-    fn->stack_size = align_to(bottom, 16);
+    fn->stack_size = align_to((size_t)bottom, (size_t)16);
   }
 }
 
@@ -1411,12 +1445,12 @@ static void emit_data(Obj *prog) {
     else
       println("  .globl %s", var->name);
 
-    int align = (var->ty->kind == TY_ARRAY && var->ty->size >= 16)
+    size_t align = (var->ty->kind == TY_ARRAY && var->ty->size >= 16)
       ? MAX(16, var->align) : var->align;
 
     // Common symbol
     if (opt_fcommon && var->is_tentative) {
-      println("  .comm %s, %d, %d", var->name, var->ty->size, align);
+      println("  .comm %s, %zu, %zu", var->name, var->ty->size, align);
       continue;
     }
 
@@ -1428,13 +1462,13 @@ static void emit_data(Obj *prog) {
         println("  .data");
 
       println("  .type %s, @object", var->name);
-      println("  .size %s, %d", var->name, var->ty->size);
-      println("  .align %d", align);
+      println("  .size %s, %zu", var->name, var->ty->size);
+      println("  .align %zu", align);
       println("%s:", var->name);
 
       Relocation *rel = var->rel;
       int pos = 0;
-      while (pos < var->ty->size) {
+      while ((size_t)pos < var->ty->size) {
         if (rel && rel->offset == pos) {
           println("  .quad %s%+ld", *rel->label, rel->addend);
           rel = rel->next;
@@ -1452,41 +1486,41 @@ static void emit_data(Obj *prog) {
     else
       println("  .bss");
 
-    println("  .align %d", align);
+    println("  .align %zu", align);
     println("%s:", var->name);
-    println("  .zero %d", var->ty->size);
+    println("  .zero %zu", var->ty->size);
   }
 }
 
-static void store_fp(int r, int offset, int sz) {
+static void store_fp(int r, ptrdiff_t offset, size_t sz) {
   switch (sz) {
   case 4:
-    println("  movss %%xmm%d, %d(%%rbp)", r, offset);
+    println("  movss %%xmm%d, %td(%%rbp)", r, offset);
     return;
   case 8:
-    println("  movsd %%xmm%d, %d(%%rbp)", r, offset);
+    println("  movsd %%xmm%d, %td(%%rbp)", r, offset);
     return;
   }
-  unreachable();
+  unreachable_error();
 }
 
-static void store_gp(int r, int offset, int sz) {
+static void store_gp(int r, ptrdiff_t offset, size_t sz) {
   switch (sz) {
   case 1:
-    println("  mov %s, %d(%%rbp)", argreg8[r], offset);
+    println("  mov %s, %td(%%rbp)", argreg8[r], offset);
     return;
   case 2:
-    println("  mov %s, %d(%%rbp)", argreg16[r], offset);
+    println("  mov %s, %td(%%rbp)", argreg16[r], offset);
     return;
   case 4:
-    println("  mov %s, %d(%%rbp)", argreg32[r], offset);
+    println("  mov %s, %td(%%rbp)", argreg32[r], offset);
     return;
   case 8:
-    println("  mov %s, %d(%%rbp)", argreg64[r], offset);
+    println("  mov %s, %td(%%rbp)", argreg64[r], offset);
     return;
   default:
-    for (int i = 0; i < sz; i++) {
-      println("  mov %s, %d(%%rbp)", argreg8[r], offset + i);
+    for (size_t i = 0; i < sz; i++) {
+      println("  mov %s, %td(%%rbp)", argreg8[r], offset + (ptrdiff_t)i);
       println("  shr $8, %s", argreg64[r]);
     }
     return;
@@ -1516,8 +1550,8 @@ static void emit_text(Obj *prog) {
     // Prologue
     println("  push %%rbp");
     println("  mov %%rsp, %%rbp");
-    println("  sub $%d, %%rsp", fn->stack_size);
-    println("  mov %%rsp, %d(%%rbp)", fn->alloca_bottom->offset);
+    println("  sub $%zu, %%rsp", fn->stack_size);
+    println("  mov %%rsp, %zu(%%rbp)", fn->alloca_bottom->offset);
 
     // Save arg registers if function is variadic
     if (fn->va_area) {
@@ -1529,31 +1563,31 @@ static void emit_text(Obj *prog) {
           gp++;
       }
 
-      int off = fn->va_area->offset;
+      ptrdiff_t off = fn->va_area->offset;
 
       // va_elem
-      println("  movl $%d, %d(%%rbp)", gp * 8, off);          // gp_offset
-      println("  movl $%d, %d(%%rbp)", fp * 8 + 48, off + 4); // fp_offset
-      println("  movq %%rbp, %d(%%rbp)", off + 8);            // overflow_arg_area
-      println("  addq $16, %d(%%rbp)", off + 8);
-      println("  movq %%rbp, %d(%%rbp)", off + 16);           // reg_save_area
-      println("  addq $%d, %d(%%rbp)", off + 24, off + 16);
+      println("  movl $%d, %td(%%rbp)", gp * 8, off);          // gp_offset
+      println("  movl $%d, %td(%%rbp)", fp * 8 + 48, off + 4); // fp_offset
+      println("  movq %%rbp, %td(%%rbp)", off + 8);            // overflow_arg_area
+      println("  addq $16, %td(%%rbp)", off + 8);
+      println("  movq %%rbp, %td(%%rbp)", off + 16);           // reg_save_area
+      println("  addq $%td, %td(%%rbp)", off + 24, off + 16);
 
       // __reg_save_area__
-      println("  movq %%rdi, %d(%%rbp)", off + 24);
-      println("  movq %%rsi, %d(%%rbp)", off + 32);
-      println("  movq %%rdx, %d(%%rbp)", off + 40);
-      println("  movq %%rcx, %d(%%rbp)", off + 48);
-      println("  movq %%r8, %d(%%rbp)", off + 56);
-      println("  movq %%r9, %d(%%rbp)", off + 64);
-      println("  movsd %%xmm0, %d(%%rbp)", off + 72);
-      println("  movsd %%xmm1, %d(%%rbp)", off + 80);
-      println("  movsd %%xmm2, %d(%%rbp)", off + 88);
-      println("  movsd %%xmm3, %d(%%rbp)", off + 96);
-      println("  movsd %%xmm4, %d(%%rbp)", off + 104);
-      println("  movsd %%xmm5, %d(%%rbp)", off + 112);
-      println("  movsd %%xmm6, %d(%%rbp)", off + 120);
-      println("  movsd %%xmm7, %d(%%rbp)", off + 128);
+      println("  movq %%rdi, %td(%%rbp)", off + 24);
+      println("  movq %%rsi, %td(%%rbp)", off + 32);
+      println("  movq %%rdx, %td(%%rbp)", off + 40);
+      println("  movq %%rcx, %td(%%rbp)", off + 48);
+      println("  movq %%r8, %td(%%rbp)", off + 56);
+      println("  movq %%r9, %td(%%rbp)", off + 64);
+      println("  movsd %%xmm0, %td(%%rbp)", off + 72);
+      println("  movsd %%xmm1, %td(%%rbp)", off + 80);
+      println("  movsd %%xmm2, %td(%%rbp)", off + 88);
+      println("  movsd %%xmm3, %td(%%rbp)", off + 96);
+      println("  movsd %%xmm4, %td(%%rbp)", off + 104);
+      println("  movsd %%xmm5, %td(%%rbp)", off + 112);
+      println("  movsd %%xmm6, %td(%%rbp)", off + 120);
+      println("  movsd %%xmm7, %td(%%rbp)", off + 128);
     }
 
     // Save passed-by-register arguments to the stack

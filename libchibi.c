@@ -1,26 +1,10 @@
+#include <stddef.h>
 #define _GNU_SOURCE
-#include "chibicc.h"
-
+#include "libchibicc.h"
 #include <unistd.h>
 #include <sys/wait.h>
 #include <stdlib.h>
 
-
-typedef enum {
-    BTY_VOID,
-    BTY_BOOL,
-    BTY_CHAR,
-    BTY_UCHAR,
-    BTY_SHORT,
-    BTY_USHORT,
-    BTY_INT,
-    BTY_UINT,
-    BTY_LONG,
-    BTY_ULONG,
-    BTY_FLOAT,
-    BTY_DOUBLE,
-    BTY_LDOUBLE,
-} BaseType;
 
 Type* get_expression_type(Node* expression) {
     return expression->ty;
@@ -101,7 +85,7 @@ Type* create_base_type(BaseType type) {
     return btype;
 }
 
-Type* create_enum_type() {
+ Type* create_enum_type() {
     Type* enumty = calloc(1, sizeof(Type));
     enumty->kind = TY_ENUM;
     enumty->size = 4;
@@ -110,7 +94,7 @@ Type* create_enum_type() {
     return enumty;
 }
 
-Type* create_ptr_type(Type* type) {
+ Type* create_ptr_type(Type* type) {
     Type* ptrty = calloc(1, sizeof(Type));
     ptrty->kind = TY_PTR;
     ptrty->size = 8;
@@ -120,7 +104,7 @@ Type* create_ptr_type(Type* type) {
     return ptrty;
 }
 
-Type* create_function_type_full(Type* return_ty, Type** params, bool is_variadic) {
+ Type* create_function_type_full(Type* return_ty, Type** params, bool is_variadic) {
     Type* funtype = calloc(1, sizeof(Type));
     funtype->kind = TY_FUNC;
     funtype->return_ty = return_ty;
@@ -129,9 +113,9 @@ Type* create_function_type_full(Type* return_ty, Type** params, bool is_variadic
     funtype->next = NULL;
     return funtype;
 }
-Type* create_function_type(Type* return_ty, Type** params) {return create_function_type_full(return_ty, params, false);}
+ Type* create_function_type(Type* return_ty, Type** params) {return create_function_type_full(return_ty, params, false);}
 
-Type* create_array_type(Type* type, int len) {
+ Type* create_array_type(Type* type, size_t len) {
     Type* arraytype = calloc(1, sizeof(Type));
     arraytype->kind = TY_ARRAY;
     arraytype->size = type->size*len;
@@ -142,7 +126,7 @@ Type* create_array_type(Type* type, int len) {
     return arraytype;
 }
 
-Type* create_variable_length_array_type(Type* type, Node* len_node) {
+ Type* create_variable_length_array_type(Type* type, Node* len_node) {
     Type* vlatype = calloc(1, sizeof(Type));
     vlatype->kind = TY_VLA;
     vlatype->align = type->align;
@@ -162,7 +146,7 @@ Type* create_variable_length_array_type(Type* type, Node* len_node) {
     return vlatype;
 }
 
-void append_unpacked_struct_type_member(Member** list, Type* type) {
+ void append_unpacked_struct_type_member(Member** list, Type* type) {
     if (*list == NULL) {
         Member* member = calloc(1, sizeof(Member));
         member->next = NULL;
@@ -186,7 +170,7 @@ void append_unpacked_struct_type_member(Member** list, Type* type) {
     current->next = member;
 }
 
-void append_unpacked_struct_bitfield_member(Member** list, Type* type, int width) {
+ void append_unpacked_struct_bitfield_member(Member** list, Type* type, size_t  width) {
     if (!(type->kind == TY_CHAR || type->kind == TY_SHORT || type->kind == TY_INT)) error("can only make a bitfield using types: char, short, int");
     if (width > type->size*8) error("bitfield width greater than type size");
     if (*list == NULL) {
@@ -233,7 +217,7 @@ void append_unpacked_struct_bitfield_member(Member** list, Type* type, int width
     current->next = member;
 }
 
-void append_packed_struct_type_member(Member** list, Type* type) {
+ void append_packed_struct_type_member(Member** list, Type* type) {
     if (*list == NULL) {
         Member* member = calloc(1, sizeof(Member));
         member->next = NULL;
@@ -256,7 +240,7 @@ void append_packed_struct_type_member(Member** list, Type* type) {
     current->next = member;
 }
 
-void append_packed_struct_bitfield_member(Member** list, Type* type, int width) {
+ void append_packed_struct_bitfield_member(Member** list, Type* type, size_t width) {
     if (!(type->kind == TY_CHAR || type->kind == TY_SHORT || type->kind == TY_INT)) error("can only make a bitfield using types: char, short, int");
     if (width > type->size*8) error("bitfield width greater than type size");
     if (*list == NULL) {
@@ -302,7 +286,7 @@ void append_packed_struct_bitfield_member(Member** list, Type* type, int width) 
     current->next = member;
 }
 
-void append_union_member_type(Member** list, Type* type) {
+ void append_union_member_type(Member** list, Type* type) {
     if (*list == NULL) {
         Member* member = calloc(1, sizeof(Member));
         member->next = NULL;
@@ -324,7 +308,7 @@ void append_union_member_type(Member** list, Type* type) {
     current->next = member;
 }
 
-Type* create_struct_type_full(Member** members, bool is_packed) {
+ Type* create_struct_type_full(Member** members, bool is_packed) {
     Type* structtype = calloc(1, sizeof(Type));
     structtype->kind = TY_STRUCT;
     {
@@ -334,7 +318,7 @@ Type* create_struct_type_full(Member** members, bool is_packed) {
     }
     {
         Member* current = *members;
-        int align = 0;
+        size_t align = 0;
         while (current->next != NULL) {
             if (current->align > align) align = current->align;
             current = current->next;
@@ -354,16 +338,16 @@ Type* create_struct_type_full(Member** members, bool is_packed) {
     structtype->next = NULL;
     return structtype;
 }
-Type* create_struct_type(Member** members) {return create_struct_type_full(members, false);}
+ Type* create_struct_type(Member** members) {return create_struct_type_full(members, false);}
 
-Type* create_union_type_full(Member** members, bool is_packed) {
+ Type* create_union_type_full(Member** members, bool is_packed) {
     Type* uniontype = calloc(1, sizeof(Type));
     uniontype->kind = TY_UNION;
     {
         Member* current = *members;
-        int size = 0;
+        size_t size = 0;
         while (current->next != NULL) {
-            if (current->ty->size > size) size = current->ty->size;
+          if (current->ty->size > size) size = current->ty->size;
             current = current->next;
         }
         if (current->ty->size > size) size = current->ty->size;
@@ -371,7 +355,7 @@ Type* create_union_type_full(Member** members, bool is_packed) {
     }
     {
         Member* current = *members;
-        int align = 0;
+        size_t align = 0;
         while (current->next != NULL) {
             if (current->align > align) align = current->align;
             current = current->next;
@@ -385,16 +369,16 @@ Type* create_union_type_full(Member** members, bool is_packed) {
     uniontype->next = NULL;
     return uniontype;
 }
-Type* create_union_type(Member** members) {return create_union_type_full(members, false);}
+ Type* create_union_type(Member** members) {return create_union_type_full(members, false);}
 
-void append_type(Type** list, Type* type) {
+ void append_type(Type** list, Type* type) {
     if (*list == NULL) {*list = type; return;}
     Type* current = *list;
     while (current->next != NULL) current = current->next;
     current->next = type;
 }
 
-Type* get_block_type(Node* block_node) {
+ Type* get_block_type(Node* block_node) {
     if (block_node->kind != ND_BLOCK) error("attempting to create a block expression with non-block");
     Node* current = block_node->body;
     if (current == NULL) error("attempting to create block expression with empty body");
@@ -404,7 +388,7 @@ Type* get_block_type(Node* block_node) {
     else return current->lhs->ty;
 }
 
-void traverse_node(Node* node, Obj* function) {
+ void traverse_node(Node* node, Obj* function) {
     if (node == NULL) return;
     switch (node->kind) {
         case (ND_NULL_EXPR): {
@@ -644,11 +628,12 @@ void traverse_node(Node* node, Obj* function) {
             traverse_node(node->cas_new, function);
             node->ty = node->cas_new->ty;
             break;
-        }
+        } default:
+            unreachable_error(); 
     }
 }
 
-Obj* create_function_definition_full(char* name, Type* func_type, int argc, char* argv[], int localc, Type** local_types, char* local_names[], Node* body_node, bool is_variadic, bool is_local, bool is_static, bool is_inline, bool is_live) {
+ Obj* create_function_definition_full(char* name, Type* func_type, int argc, char* argv[], int localc, Type** local_types, char* local_names[], Node* body_node, bool is_variadic, bool is_local, bool is_static, bool is_inline, bool is_live) {
     Obj* definition = calloc(1, sizeof(Obj));
     definition->next = NULL;
     definition->name = name;
@@ -725,7 +710,7 @@ Obj* create_function_definition_full(char* name, Type* func_type, int argc, char
             }
             if (current != NULL) error("localc lower than provided number of local types");
         }
-        
+
         {
             Obj* current = definition->locals;
 
@@ -754,7 +739,7 @@ Obj* create_function_definition_full(char* name, Type* func_type, int argc, char
                 current->next = definition->alloca_bottom;
             }
         }
-        
+
     }
     definition->body = body_node;
     definition->is_live = true;
@@ -765,9 +750,9 @@ Obj* create_function_definition_full(char* name, Type* func_type, int argc, char
     traverse_node(definition->body, definition);
     return definition;
 }
-Obj* create_function_definition(char* name, Type* func_type, int argc, char* argv[], int localc, Type** local_types, char* local_names[], Node* body_node) {return create_function_definition_full(name, func_type, argc, argv, localc, local_types, local_names, body_node, false, false, false, false, true);}
+ Obj* create_function_definition(char* name, Type* func_type, int argc, char* argv[], int localc, Type** local_types, char* local_names[], Node* body_node) {return create_function_definition_full(name, func_type, argc, argv, localc, local_types, local_names, body_node, false, false, false, false, true);}
 
-Obj* create_function_declaration_full(char* name, Type* func_type, bool is_static) {
+ Obj* create_function_declaration_full(char* name, Type* func_type, bool is_static) {
     Obj* declaration = calloc(1, sizeof(Obj));
     declaration->next = NULL;
     declaration->name = name;
@@ -777,32 +762,16 @@ Obj* create_function_declaration_full(char* name, Type* func_type, bool is_stati
     declaration->is_static = is_static;
     return declaration;
 }
-Obj* create_function_declaration(char* name, Type* func_type) {return create_function_declaration_full(name, func_type, false);}
+ Obj* create_function_declaration(char* name, Type* func_type) {return create_function_declaration_full(name, func_type, false);}
 
-typedef struct {
-    char* init_data;
-    Relocation* rel;
-} GlobalInit;
-
-typedef struct {
-    char* name;
-    long addend;
-} PtrInitData;
-
-typedef struct {
-    Type* union_type;
-    Type* data_type;
-    void* data;
-} UnionInitData;
-
-GlobalInit create_base_type_initialiser(void* data, int size) {
+ GlobalInit create_base_type_initialiser(void* data, size_t size) {
     GlobalInit initialiser;
     initialiser.init_data = memcpy(calloc(1, size), data, size);
     initialiser.rel = NULL;
     return initialiser;
 }
 
-GlobalInit create_ptr_initialiser(PtrInitData data) {
+ GlobalInit create_ptr_initialiser(PtrInitData data) {
     GlobalInit initialiser;
     initialiser.init_data = calloc(1, 8);
     initialiser.rel = calloc(1, sizeof(Relocation));
@@ -817,7 +786,7 @@ GlobalInit create_ptr_initialiser(PtrInitData data) {
 GlobalInit create_struct_initialiser(Type* type, void* data[]);
 GlobalInit create_union_initialiser(UnionInitData data);
 
-GlobalInit create_array_initialiser(Type* type, void* data) {
+ GlobalInit create_array_initialiser(Type* type, void* data) {
     //call with a pointer to an array of either:
         //the raw datas (for raw datatypes)
         //PtrInitDatas (for raw pointers)
@@ -827,7 +796,7 @@ GlobalInit create_array_initialiser(Type* type, void* data) {
     GlobalInit initialiser;
     initialiser.init_data = calloc(1, type->size);
     initialiser.rel = NULL;
-    for (int i = 0; i < type->array_len; i++) {
+    for (size_t i = 0; i < type->array_len; i++) {
         GlobalInit comp_init;
         if (type->base->kind == TY_UNION) {
             UnionInitData* arr = data;
@@ -849,7 +818,7 @@ GlobalInit create_array_initialiser(Type* type, void* data) {
             void* elem = (char*)data+(i*type->base->size);
             comp_init = create_base_type_initialiser(elem, type->base->size);
         }
-        
+
         memcpy(initialiser.init_data + i*type->base->size, comp_init.init_data, type->base->size);
 
         Relocation* current = comp_init.rel;
@@ -868,9 +837,9 @@ GlobalInit create_array_initialiser(Type* type, void* data) {
 
 GlobalInit create_union_initialiser(UnionInitData data) {
     GlobalInit initialiser;
-    
+
     initialiser.init_data = calloc(1, data.union_type->size);
-    
+
     GlobalInit comp_init;
     if (data.data_type->kind == TY_UNION) {
         comp_init = create_union_initialiser(*((UnionInitData*)data.data));
@@ -898,24 +867,24 @@ GlobalInit create_struct_initialiser(Type* type, void* data[]) {
         //A UnionInitData (for unions)
         //An integer with its least significant bits representing the bitfield (for bitfields)
     GlobalInit initialiser;
-    
+
     initialiser.init_data = calloc(1, type->size);
     initialiser.rel = NULL;
 
-    int offset = 0;
+    size_t offset = 0;
     int index = 0;
     Member* current = type->members;
 
     while (current != NULL) {
         GlobalInit comp_init;
-        int size = 0;
-        int align_offset = 0;
+        size_t size = 0;
+        size_t align_offset = 0;
 
         if (current->is_bitfield) {
-            int bitfields = 0;
+            size_t bitfields = 0;
             while (current->next != NULL && current->next->offset == current->offset) {
-                int** arr = *data;
-                int elem = *arr[index];
+                size_t **arr = *data;
+                size_t elem = *arr[index];
                 elem = elem & (0xFFFFFFFF >> (32-current->bit_width));
                 elem = elem >> current->bit_offset;
                 bitfields = bitfields | elem;
@@ -923,8 +892,8 @@ GlobalInit create_struct_initialiser(Type* type, void* data[]) {
                 index += 1;
                 current = current->next;
             }
-            int** arr = *data;
-            int elem = *arr[index];
+            size_t** arr = *data;
+            size_t elem = *arr[index];
             elem = elem & (0xFFFFFFFF >> (32-current->bit_width));
             elem = elem >> current->bit_offset;
             bitfields = bitfields | elem;
@@ -981,7 +950,7 @@ GlobalInit create_struct_initialiser(Type* type, void* data[]) {
     return initialiser;
 }
 
-Obj* create_global_variable_definition_full(char* name, Type* type, GlobalInit initialiser, bool is_static, bool is_tls) {
+ Obj* create_global_variable_definition_full(char* name, Type* type, GlobalInit initialiser, bool is_static, bool is_tls) {
     Obj* definition = calloc(1, sizeof(Obj));
     definition->next = NULL;
     definition->name = name;
@@ -996,9 +965,9 @@ Obj* create_global_variable_definition_full(char* name, Type* type, GlobalInit i
     definition->is_local = false;
     return definition;
 }
-Obj* create_global_variable_definition(char* name, Type* type, GlobalInit initialiser) {return create_global_variable_definition_full(name, type, initialiser, false, false);}
+ Obj* create_global_variable_definition(char* name, Type* type, GlobalInit initialiser) {return create_global_variable_definition_full(name, type, initialiser, false, false);}
 
-Obj* create_global_variable_declaration_full(char* name, Type* type, bool is_static, bool is_tls, bool is_extern) {
+ Obj* create_global_variable_declaration_full(char* name, Type* type, bool is_static, bool is_tls, bool is_extern) {
     Obj* declaration = calloc(1, sizeof(Obj));
     declaration->next = NULL;
     declaration->name = name;
@@ -1011,16 +980,16 @@ Obj* create_global_variable_declaration_full(char* name, Type* type, bool is_sta
     declaration->is_tentative = !is_extern && !is_static;
     return declaration;
 }
-Obj* create_global_variable_declaration(char* name, Type* type) {return create_global_variable_declaration_full(name, type, false, false, false);}
+ Obj* create_global_variable_declaration(char* name, Type* type) {return create_global_variable_declaration_full(name, type, false, false, false);}
 
-void append_object(Obj** list, Obj* object) {
+ void append_object(Obj** list, Obj* object) {
     if (*list == NULL) {*list = object; return;}
     Obj* current = *list;
     while (current->next != NULL) current = current->next;
     current->next = object;
 }
 
-bool bubble_greater(Obj* a, Obj* b) {
+ bool bubble_greater(Obj* a, Obj* b) {
     int a_sect = 0;
     int b_sect = 0;
     {
@@ -1057,7 +1026,7 @@ bool bubble_greater(Obj* a, Obj* b) {
     }
     return a_sect>b_sect;
 }
-bool bubble_pass(Obj** list) {
+ bool bubble_pass(Obj** list) {
     Obj* current = *list;
     Obj* last = NULL;
     bool complete = true;
@@ -1085,7 +1054,7 @@ bool bubble_pass(Obj** list) {
     }
     return complete;
 }
-void resection_objects(Obj** list) {
+ void resection_objects(Obj** list) {
     while (!bubble_pass(list)) {}
 }
 
@@ -1095,11 +1064,11 @@ bool opt_fcommon = false;
 DebugFile *debug_files = NULL;
 int debug_file_count = 0;
 
-void register_debug_files(DebugFile *files, int count) {debug_files = files; debug_file_count = count;}
-void set_fpic(bool enabled) {opt_fpic = enabled;}
-void set_fcommon(bool enabled) {opt_fcommon = enabled;}
+ void register_debug_files(DebugFile *files, int count) {debug_files = files; debug_file_count = count;}
+ void set_fpic(bool enabled) {opt_fpic = enabled;}
+ void set_fcommon(bool enabled) {opt_fcommon = enabled;}
 
-static FILE *open_file(char *path) {
+ FILE *open_file(char *path) {
     if (!path || strcmp(path, "-") == 0)
         return stdout;
 
@@ -1109,7 +1078,7 @@ static FILE *open_file(char *path) {
     return out;
 }
 
-void cProg(Obj** prog, char *output_file) {
+ void cProg(Obj** prog, char *output_file) {
     // Open a temporary output buffer.
     char *buf;
     size_t buflen;
@@ -1141,7 +1110,7 @@ void cProg(Obj** prog, char *output_file) {
     //}
 }
 
-void aProg(Obj** prog, char *output_file) {
+ void aProg(Obj** prog, char *output_file) {
     // 1. Create a temporary file for the assembly output.
     char asm_template[] = "/tmp/libchibi-XXXXXX.s";
 
@@ -1154,7 +1123,7 @@ void aProg(Obj** prog, char *output_file) {
         error("fdopen failed: %s", strerror(errno));
 
     // 2. Generate assembly into the temporary file.
-    fclose(tmp); 
+    fclose(tmp);
     cProg(prog, asm_template);
 
     // 3. Fork and exec the assembler.
@@ -1183,7 +1152,7 @@ void aProg(Obj** prog, char *output_file) {
 
 
 
-Node* create_null_expression_node(int file_num, int line_num) {
+ Node* create_null_expression_node(int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NULL_EXPR;
     node->next = NULL;
@@ -1192,7 +1161,7 @@ Node* create_null_expression_node(int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_add_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_add_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_ADD;
     node->next = NULL;
@@ -1203,7 +1172,7 @@ Node* create_add_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_sub_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_sub_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_SUB;
     node->next = NULL;
@@ -1214,7 +1183,7 @@ Node* create_sub_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_mul_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_mul_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_MUL;
     node->next = NULL;
@@ -1225,7 +1194,7 @@ Node* create_mul_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_div_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_div_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_DIV;
     node->next = NULL;
@@ -1236,7 +1205,7 @@ Node* create_div_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_neg_node(Node* value, int file_num, int line_num) {
+ Node* create_neg_node(Node* value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NEG;
     node->next = NULL;
@@ -1246,7 +1215,7 @@ Node* create_neg_node(Node* value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_mod_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_mod_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_MOD;
     node->next = NULL;
@@ -1257,7 +1226,7 @@ Node* create_mod_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_bit_and_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_bit_and_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_BITAND;
     node->next = NULL;
@@ -1268,7 +1237,7 @@ Node* create_bit_and_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_bit_or_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_bit_or_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_BITOR;
     node->next = NULL;
@@ -1279,7 +1248,7 @@ Node* create_bit_or_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_bit_xor_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_bit_xor_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_BITXOR;
     node->next = NULL;
@@ -1290,7 +1259,7 @@ Node* create_bit_xor_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_shl_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_shl_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_SHL;
     node->next = NULL;
@@ -1301,7 +1270,7 @@ Node* create_shl_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_shr_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_shr_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_SHR;
     node->next = NULL;
@@ -1312,7 +1281,7 @@ Node* create_shr_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_eq_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_eq_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_EQ;
     node->next = NULL;
@@ -1323,7 +1292,7 @@ Node* create_eq_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_ne_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_ne_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NE;
     node->next = NULL;
@@ -1334,7 +1303,7 @@ Node* create_ne_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_lt_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_lt_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LT;
     node->next = NULL;
@@ -1345,7 +1314,7 @@ Node* create_lt_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_le_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_le_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LE;
     node->next = NULL;
@@ -1356,7 +1325,7 @@ Node* create_le_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_gt_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_gt_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LT;
     node->next = NULL;
@@ -1367,7 +1336,7 @@ Node* create_gt_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_ge_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_ge_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LE;
     node->next = NULL;
@@ -1378,7 +1347,7 @@ Node* create_ge_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_ass_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_ass_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_ASSIGN;
     node->next = NULL;
@@ -1389,7 +1358,7 @@ Node* create_ass_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_cond_node(Node* cond_node, Node* then_node, Node* else_node, int file_num, int line_num) {
+ Node* create_cond_node(Node* cond_node, Node* then_node, Node* else_node, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_COND;
     node->next = NULL;
@@ -1401,7 +1370,7 @@ Node* create_cond_node(Node* cond_node, Node* then_node, Node* else_node, int fi
     node->line_num = line_num;
     return node;
 }
-Node* create_comma_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_comma_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_COMMA;
     node->next = NULL;
@@ -1412,7 +1381,7 @@ Node* create_comma_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_member_node(Node* struct_node, Type* struct_union_type, int member_idx, int file_num, int line_num) {
+ Node* create_member_node(Node* struct_node, Type* struct_union_type, int member_idx, int file_num, int line_num) {
     Member* member;
     {
         member = struct_union_type->members;
@@ -1428,7 +1397,7 @@ Node* create_member_node(Node* struct_node, Type* struct_union_type, int member_
     node->line_num = line_num;
     return node;
 }
-Node* create_addr_node(Node* value, int file_num, int line_num) {
+ Node* create_addr_node(Node* value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_ADDR;
     node->next = NULL;
@@ -1438,7 +1407,7 @@ Node* create_addr_node(Node* value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_deref_node(Node* value, int file_num, int line_num) {
+ Node* create_deref_node(Node* value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_DEREF;
     node->next = NULL;
@@ -1448,7 +1417,7 @@ Node* create_deref_node(Node* value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_not_node(Node* value, int file_num, int line_num) {
+ Node* create_not_node(Node* value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NOT;
     node->next = NULL;
@@ -1458,7 +1427,7 @@ Node* create_not_node(Node* value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_bit_not_node(Node* value, int file_num, int line_num) {
+ Node* create_bit_not_node(Node* value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_BITNOT;
     node->next = NULL;
@@ -1468,7 +1437,7 @@ Node* create_bit_not_node(Node* value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_logic_and_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_logic_and_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LOGAND;
     node->next = NULL;
@@ -1479,7 +1448,7 @@ Node* create_logic_and_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_logic_or_node(Node* lhs, Node* rhs, int file_num, int line_num) {
+ Node* create_logic_or_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LOGOR;
     node->next = NULL;
@@ -1490,7 +1459,7 @@ Node* create_logic_or_node(Node* lhs, Node* rhs, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_return_node(Node* value, int file_num, int line_num) {
+ Node* create_return_node(Node* value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_RETURN;
     node->next = NULL;
@@ -1500,7 +1469,7 @@ Node* create_return_node(Node* value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_if_node(Node* cond_node, Node* then_node, int file_num, int line_num) {
+ Node* create_if_node(Node* cond_node, Node* then_node, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_IF;
     node->next = NULL;
@@ -1510,7 +1479,7 @@ Node* create_if_node(Node* cond_node, Node* then_node, int file_num, int line_nu
     node->line_num = line_num;
     return node;
 }
-Node* create_expression_stmt_node(Node* expression_node, int file_num, int line_num) {
+ Node* create_expression_stmt_node(Node* expression_node, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_EXPR_STMT;
     node->next = NULL;
@@ -1520,12 +1489,14 @@ Node* create_expression_stmt_node(Node* expression_node, int file_num, int line_
     node->line_num = line_num;
     return node;
 }
-Node* create_if_else_node(Node* cond_node, Node* then_node, Node* else_node, int file_num, int line_num) {
+ Node* create_if_else_node(Node* cond_node, Node* then_node, Node* else_node, int file_num, int line_num) {
     Node* node = create_if_node(cond_node, then_node, file_num, line_num);
     node->els = else_node;
     return node;
 }
-Node* create_while_node(Node* cond_node, Node* body_node, int file_num, int line_num, char** brk_label, char** cont_label) {
+ Node* create_while_node(Node* cond_node, Node* body_node, int file_num, int line_num, char** brk_label, char** cont_label) {
+    (void) file_num;
+    (void) line_num;
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_FOR;
     node->next = NULL;
@@ -1537,13 +1508,15 @@ Node* create_while_node(Node* cond_node, Node* body_node, int file_num, int line
     node->cont_label = *cont_label;
     return node;
 }
-Node* create_for_node(Node* init_node, Node* cond_node, Node* inc_node, Node* body_node, int file_num, int line_num, char** brk_label, char** cont_label) {
+ Node* create_for_node(Node* init_node, Node* cond_node, Node* inc_node, Node* body_node, int file_num, int line_num, char** brk_label, char** cont_label) {
     Node* node = create_while_node(cond_node, body_node, file_num, line_num, brk_label, cont_label);
     node->init = init_node;
     node->inc = inc_node;
     return node;
 }
-Node* create_do_node(Node* body_node, Node* cond_node, int file_num, int line_num, char** brk_label, char** cont_label) {
+ Node *create_do_node(Node *body_node, Node *cond_node, int file_num, int line_num, char **brk_label, char **cont_label) {
+    (void) file_num;
+    (void) line_num;
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_DO;
     node->next = NULL;
@@ -1553,7 +1526,7 @@ Node* create_do_node(Node* body_node, Node* cond_node, int file_num, int line_nu
     node->cont_label = *cont_label;
     return node;
 }
-Node* create_block_node(Node** body_node_list, int file_num, int line_num) {
+ Node* create_block_node(Node** body_node_list, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_BLOCK;
     node->next = NULL;
@@ -1563,7 +1536,9 @@ Node* create_block_node(Node** body_node_list, int file_num, int line_num) {
     return node;
 }
 int case_count = 0;
-Node* create_case_node(int begin, int end, Node** body_node_list, int file_num, int line_num, char** label) {
+ Node* create_case_node(int begin, int end, Node** body_node_list, int file_num, int line_num, char** label) {
+    (void) line_num;
+    (void)file_num;
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_CASE;
     node->next = NULL;
@@ -1572,14 +1547,16 @@ Node* create_case_node(int begin, int end, Node** body_node_list, int file_num, 
     node->body = *body_node_list;
     {
         int len = snprintf(NULL, 0, ".L.case%d", case_count);
-        *label = calloc(1, len+1);
-        snprintf(*label, len+1, ".L.case%d", case_count);
+        *label = calloc(1, (size_t)len+1);
+        snprintf(*label, (size_t)len+1, ".L.case%d", case_count);
         case_count += 1;
         node->label = *label;
     }
     return node;
 }
-Node* create_default_case_node(Node** body_node_list, int file_num, int line_num, char** label) {
+ Node* create_default_case_node(Node** body_node_list, int file_num, int line_num, char** label) {
+    (void)file_num;
+    (void)line_num;
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_DEFAULT_CASE;
     node->next = NULL;
@@ -1588,14 +1565,14 @@ Node* create_default_case_node(Node** body_node_list, int file_num, int line_num
     node->end = 0;
     {
         int len = snprintf(NULL, 0, ".L.case%d", case_count);
-        *label = calloc(1, len+1);
-        snprintf(*label, len+1, ".L.case%d", case_count);
+        *label = calloc((size_t)1, (size_t)len+1);
+        snprintf(*label, (size_t)len+1, ".L.case%d", case_count);
         case_count += 1;
         node->label = *label;
     }
     return node;
 }
-Node* create_switch_node(Node** cases_node_list, Node* cond_node, int file_num, int line_num, char** brk_label) {
+ Node* create_switch_node(Node** cases_node_list, Node* cond_node, int file_num, int line_num, char** brk_label) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_SWITCH;
     node->next = NULL;
@@ -1647,15 +1624,15 @@ Node* create_switch_node(Node** cases_node_list, Node* cond_node, int file_num, 
     return node;
 }
 int label_count = 0;
-char** create_unique_label() {
+ char** create_unique_label() {
     char** label = calloc(1, sizeof(char*));
-    int len = snprintf(NULL, 0, ".L.label%d", label_count);
-    *label = calloc(1, len+1);
-    snprintf(*label, len+1, ".L.label%d", label_count);
+    int len = snprintf(NULL, (size_t)0, ".L.label%d", label_count);
+    *label = calloc((size_t)1, (size_t)len+1);
+    snprintf(*label, (size_t)len+1, ".L.label%d", label_count);
     label_count += 1;
     return label;
 }
-Node* create_goto_node(char** unique_label, int file_num, int line_num) {
+ Node* create_goto_node(char** unique_label, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_GOTO;
     node->next = NULL;
@@ -1664,7 +1641,7 @@ Node* create_goto_node(char** unique_label, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_label_node(char** unique_label, int file_num, int line_num) {
+ Node* create_label_node(char** unique_label, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LABEL;
     node->next = NULL;
@@ -1673,7 +1650,7 @@ Node* create_label_node(char** unique_label, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_label_val_node(char** unique_label, int file_num, int line_num) {
+ Node* create_label_val_node(char** unique_label, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_LABEL_VAL;
     node->next = NULL;
@@ -1682,7 +1659,7 @@ Node* create_label_val_node(char** unique_label, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_goto_expr_node(Node* expr_node, int file_num, int line_num) {
+ Node* create_goto_expr_node(Node* expr_node, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_GOTO_EXPR;
     node->next = NULL;
@@ -1691,7 +1668,7 @@ Node* create_goto_expr_node(Node* expr_node, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_function_node(Obj* function, int file_num, int line_num) {
+ Node* create_function_node(Obj* function, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_VAR;
     node->ty = function->ty;
@@ -1701,7 +1678,7 @@ Node* create_function_node(Obj* function, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_local_var_node(char* name, int file_num, int line_num) {
+ Node* create_local_var_node(char* name, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_VAR;
     node->label = memcpy(calloc(1, strlen(name)+1), name, strlen(name)+1); //used to link the node with the actual local variable later
@@ -1710,7 +1687,8 @@ Node* create_local_var_node(char* name, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_global_var_node(Obj* global_var, char* name, int file_num, int line_num) {
+ Node* create_global_var_node(Obj* global_var, char* name, int file_num, int line_num) {
+    (void)name;
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_VAR;
     node->ty = global_var->ty;
@@ -1720,7 +1698,7 @@ Node* create_global_var_node(Obj* global_var, char* name, int file_num, int line
     node->line_num = line_num;
     return node;
 }
-Node* create_funcall_node(Node* function_node, Type* function_type, Node** arg_node_list, int file_num, int line_num) {
+ Node* create_funcall_node(Node* function_node, Type* function_type, Node** arg_node_list, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_FUNCALL;
     node->next = NULL;
@@ -1746,7 +1724,7 @@ Node* create_funcall_node(Node* function_node, Type* function_type, Node** arg_n
     node->line_num = line_num;
     return node;
 }
-Node* create_block_expression_node(Node** body_node_list, int file_num, int line_num) {
+ Node* create_block_expression_node(Node** body_node_list, int file_num, int line_num) {
     Node* block_node = create_block_node(body_node_list, file_num, line_num);
     //Type* type = get_block_type(block_node);
     Node* node = calloc(1, sizeof(Node));
@@ -1758,47 +1736,47 @@ Node* create_block_expression_node(Node** body_node_list, int file_num, int line
     node->line_num = line_num;
     return node;
 }
-Node* create_char_literal_node(char value, int file_num, int line_num) {
+ Node* create_char_literal_node(char value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NUM;
     node->next = NULL;
     node->ty = create_base_type(BTY_CHAR);
-    node->val = (uint64_t)value;
+    node->val = value;
     node->file_num = file_num;
     node->line_num = line_num;
     return node;
 }
-Node* create_short_literal_node(short value, int file_num, int line_num) {
+ Node* create_short_literal_node(short value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NUM;
     node->next = NULL;
     node->ty = create_base_type(BTY_SHORT);
-    node->val = (uint64_t)value;
+    node->val = value;
     node->file_num = file_num;
     node->line_num = line_num;
     return node;
 }
-Node* create_int_literal_node(int value, int file_num, int line_num) {
+ Node* create_int_literal_node(int value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NUM;
     node->next = NULL;
     node->ty = create_base_type(BTY_INT);
-    node->val = (uint64_t)value;
+    node->val = value;
     node->file_num = file_num;
     node->line_num = line_num;
     return node;
 }
-Node* create_long_literal_node(long value, int file_num, int line_num) {
+ Node* create_long_literal_node(long value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NUM;
     node->next = NULL;
     node->ty = create_base_type(BTY_LONG);
-    node->val = (uint64_t)value;
+    node->val = value;
     node->file_num = file_num;
     node->line_num = line_num;
     return node;
 }
-Node* create_float_literal_node(float value, int file_num, int line_num) {
+ Node* create_float_literal_node(float value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NUM;
     node->next = NULL;
@@ -1808,7 +1786,7 @@ Node* create_float_literal_node(float value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_double_literal_node(double value, int file_num, int line_num) {
+ Node* create_double_literal_node(double value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NUM;
     node->next = NULL;
@@ -1818,7 +1796,7 @@ Node* create_double_literal_node(double value, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_long_double_literal_node(long double value, int file_num, int line_num) {
+ Node* create_long_double_literal_node(long double value, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_NUM;
     node->next = NULL;
@@ -1828,7 +1806,7 @@ Node* create_long_double_literal_node(long double value, int file_num, int line_
     node->line_num = line_num;
     return node;
 }
-Node* create_c_cast_node(Type* target_type, Node* expression, int file_num, int line_num) {
+ Node* create_c_cast_node(Type* target_type, Node* expression, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_CAST;
     node->next = NULL;
@@ -1838,7 +1816,7 @@ Node* create_c_cast_node(Type* target_type, Node* expression, int file_num, int 
     node->line_num = line_num;
     return node;
 }
-Node* create_memzero_node(Node* address_expression, long byte_width, int file_num, int line_num) {
+ Node* create_memzero_node(Node* address_expression, long byte_width, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_MEMZERO;
     node->next = NULL;
@@ -1849,7 +1827,7 @@ Node* create_memzero_node(Node* address_expression, long byte_width, int file_nu
     node->line_num = line_num;
     return node;
 }
-Node* create_asm_node(char* asm_str, int file_num, int line_num) {
+ Node* create_asm_node(char* asm_str, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_ASM;
     node->next = NULL;
@@ -1858,7 +1836,7 @@ Node* create_asm_node(char* asm_str, int file_num, int line_num) {
     node->line_num = line_num;
     return node;
 }
-Node* create_atomic_cas_node(Node* ptr, Node* expected, Node* desired, int file_num, int line_num) {
+ Node* create_atomic_cas_node(Node* ptr, Node* expected, Node* desired, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_CAS;
     node->next = NULL;
@@ -1870,7 +1848,7 @@ Node* create_atomic_cas_node(Node* ptr, Node* expected, Node* desired, int file_
     node->line_num = line_num;
     return node;
 }
-Node* create_atomic_exchange_node(Node* ptr, Node* new, int file_num, int line_num) {
+ Node* create_atomic_exchange_node(Node* ptr, Node* new, int file_num, int line_num) {
     Node* node = calloc(1, sizeof(Node));
     node->kind = ND_EXCH;
     node->next = NULL;
@@ -1883,8 +1861,7 @@ Node* create_atomic_exchange_node(Node* ptr, Node* new, int file_num, int line_n
 }
 
 
-
-void append_node(Node** list, Node* node) {
+ void append_node(Node** list, Node* node) {
     if (*list == NULL) {*list = node; return;}
     Node* current = *list;
     while (current->next != NULL) current = current->next;
@@ -1892,43 +1869,43 @@ void append_node(Node** list, Node* node) {
 }
 
 
-char get_char_literal_from_node(Node* node) {
+ char get_char_literal_from_node(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get char literal from non-literal node");
     if (node->ty->kind != TY_CHAR) error("attempting to get char literal from non-char node");
     return (char)node->val;
 }
-short get_short_literal_from_node(Node* node) {
+ short get_short_literal_from_node(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get short literal from non-literal node");
     if (node->ty->kind != TY_SHORT) error("attempting to get short literal from non-short node");
     return (short)node->val;
 }
-int get_int_literal_from_node(Node* node) {
+ int get_int_literal_from_node(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get int literal from non-literal node");
     if (node->ty->kind != TY_INT) error("attempting to get int literal from non-int node");
     return (int)node->val;
 }
-long get_long_literal_from_node(Node* node) {
+ long get_long_literal_from_node(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get long literal from non-literal node");
     if (node->ty->kind != TY_LONG) error("attempting to get long literal from non-long node");
     return (long)node->val;
 }
-float get_float_literal_from_node(Node* node) {
+ float get_float_literal_from_node(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get float literal from non-literal node");
     if (node->ty->kind != TY_FLOAT) error("attempting to get float literal from non-float node");
     return (float)node->fval;
 }
-double get_double_literal_from_node(Node* node) {
+ double get_double_literal_from_node(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get double literal from non-literal node");
     if (node->ty->kind != TY_DOUBLE) error("attempting to get double literal from non-double node");
     return (double)node->fval;
 }
-long double get_long_double_literal_from_node(Node* node) {
+ long double get_long_double_literal_from_node(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get long double literal from non-literal node");
     if (node->ty->kind != TY_LDOUBLE) error("attempting to get long double literal from non-long-double node");
     return (long double)node->fval;
 }
 
-BaseType get_literal_node_type(Node* node) {
+ BaseType get_literal_node_type(Node* node) {
     if (node->kind != ND_NUM) error("attempting to get literal node type from non-literal node");
     if(node->ty->kind == TY_CHAR) {
         return BTY_CHAR;

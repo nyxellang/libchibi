@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
+#include <stddef.h>
 #define MAX(x, y) ((x) < (y) ? (y) : (x))
 #define MIN(x, y) ((x) < (y) ? (x) : (y))
 
@@ -20,10 +20,14 @@ typedef struct Relocation Relocation;
 
 char *format(char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+// non-static functions from the codegen.c
+bool is_integer(Type *ty);
+bool is_flonum(Type *ty);
+size_t align_to(size_t n, size_t align);
 
 struct Relocation {
   Relocation *next;
-  int offset;
+  ptrdiff_t offset;
   char **label;
   long addend;
 };
@@ -35,19 +39,21 @@ typedef struct {
 
 void error(char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
 
-#define unreachable() \
+#ifndef unreachable_error // changed the same so it doesnt clash with C23
+#define unreachable_error() \
   error("internal error at %s:%d", __FILE__, __LINE__)
+#endif
 
 typedef struct Obj Obj;
 struct Obj {
     Obj *next;
-    char *name;        // Variable name
-    Type *ty;            // Type
-    bool is_local; // local or global/function
-    int align;         // alignment
+    char *name;         // Variable name
+    Type *ty;           // Type
+    bool is_local;      // local or global/function
+    size_t align;       // alignment
 
     // Local variable
-    int offset;
+    ptrdiff_t offset;
 
     // Global variable or function
     bool is_function;
@@ -67,7 +73,7 @@ struct Obj {
     Obj *locals;
     Obj *va_area;
     Obj *alloca_bottom;
-    int stack_size;
+    size_t stack_size; 
 
     // Static inline function
     bool is_live;
@@ -95,8 +101,8 @@ typedef enum {
 
 struct Type {
   TypeKind kind;
-  int size;           // sizeof() value
-  int align;          // alignment
+  size_t size;        // sizeof() value
+  size_t  align;          // alignment
   bool is_unsigned;   // unsigned or signed
   bool is_atomic;     // true if _Atomic
   Type *origin;       // for type compatibility check
@@ -112,7 +118,7 @@ struct Type {
   Type *base;
 
   // Array
-  int array_len;
+  size_t array_len;
 
   // Variable-length array
   Node *vla_len; // # of elements
@@ -134,13 +140,13 @@ struct Member {
   Member *next;
   Type *ty;
   int idx;
-  int align;
-  int offset;
+  size_t align;
+  size_t offset;
 
   // Bitfield
   bool is_bitfield;
-  int bit_offset;
-  int bit_width;
+  size_t bit_offset;
+  size_t bit_width;
 };
 
 
@@ -180,7 +186,7 @@ typedef enum {
   ND_DEFAULT_CASE, //Only used in lowering switch statements from tree-like for the frontend into the form codegen understands in the API code
   ND_BLOCK,     // { ... }
   ND_GOTO,      // "goto"
-  ND_GOTO_EXPR, // "goto" labels-as-values
+  ND_GOTO_EXPR, // "goto" labels-as-ues
   ND_LABEL,     // Labeled statement
   ND_LABEL_VAL, // [GNU] Labels-as-values
   ND_FUNCALL,   // Function call
@@ -268,21 +274,27 @@ void codegen(Obj *prog, FILE *out);
 
 typedef struct {
   char *key;
-  int keylen;
+  size_t keylen;
   void *val;
 } HashEntry;
 
 typedef struct {
   HashEntry *buckets;
-  int capacity;
-  int used;
+  size_t capacity;
+  size_t used;
 } HashMap;
 
-void *hashmap_get2(HashMap *map, char *key, int keylen);
-void hashmap_put2(HashMap *map, char *key, int keylen, void *val);
-void hashmap_delete2(HashMap *map, char *key, int keylen);
+// non-static function from hashmap.c
+void hashmap_test(void);
+void hashmap_delete2(HashMap *map, char *key, size_t keylen);
+void *hashmap_get2(HashMap *map, char *key, size_t keylen);
+void hashmap_put2(HashMap *map, char *key, size_t keylen, void *val);
+void hashmap_delete2(HashMap *map, char *key, size_t keylen);
 
 extern bool opt_fpic;
 extern bool opt_fcommon;
 extern DebugFile *debug_files;
 extern int debug_file_count;
+
+// non-static functions from libchibi.c
+Type* get_return_type(Type* func_type);
