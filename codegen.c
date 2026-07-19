@@ -662,9 +662,9 @@ static void copy_struct_reg(void) {
     fp++;
   } else {
     println("  mov $0, %%rax");
-    for (size_t i = MIN(8, ty->size) - 1; i >= 0; i--) {
+    for (ptrdiff_t i = (ptrdiff_t)MIN(8, ty->size) - 1; i >= 0; i--) {
       println("  shl $8, %%rax");
-      println("  mov %zu(%%rdi), %%al", i);
+      println("  mov %td(%%rdi), %%al", i);
     }
     gp++;
   }
@@ -680,9 +680,9 @@ static void copy_struct_reg(void) {
       char *reg1 = (gp == 0) ? "%al" : "%dl";
       char *reg2 = (gp == 0) ? "%rax" : "%rdx";
       println("  mov $0, %s", reg2);
-      for (size_t i = MIN(16, ty->size) - 1; i >= 8; i--) {
+      for (ptrdiff_t i = (ptrdiff_t)MIN(8, ty->size) - 1; i >= 0; i--) {
         println("  shl $8, %s", reg2);
-        println("  mov %zu(%%rdi), %s", i, reg1);
+        println("  mov %td(%%rdi), %s", i, reg1);
       }
     }
   }

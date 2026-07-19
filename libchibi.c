@@ -883,21 +883,19 @@ GlobalInit create_struct_initialiser(Type* type, void* data[]) {
         if (current->is_bitfield) {
             size_t bitfields = 0;
             while (current->next != NULL && current->next->offset == current->offset) {
-                size_t **arr = *data;
-                size_t elem = *arr[index];
-                elem = elem & (0xFFFFFFFF >> (32-current->bit_width));
+                int** arr = *data;
+                unsigned int elem = (unsigned int)*arr[index];
+                elem = elem & (0xFFFFFFFFu >> (32 - (unsigned int)current->bit_width));
                 elem = elem >> current->bit_offset;
                 bitfields = bitfields | elem;
-
                 index += 1;
                 current = current->next;
             }
-            size_t** arr = *data;
-            size_t elem = *arr[index];
-            elem = elem & (0xFFFFFFFF >> (32-current->bit_width));
+            int** arr = *data;
+            unsigned int elem = (unsigned int)*arr[index];
+            elem = elem & (0xFFFFFFFFu >> (32 - (unsigned int)current->bit_width));
             elem = elem >> current->bit_offset;
             bitfields = bitfields | elem;
-
             align_offset = current->offset-offset;
             if (current->ty->kind == TY_CHAR) {
                 comp_init = create_base_type_initialiser(&bitfields, 1);
